@@ -37,8 +37,8 @@ jobs:
       - run: acdev --version
       - run: bun install --frozen-lockfile
       - run: bun run build:web
-      - run: acdev check --platform linux
-      - run: acdev build
+      - run: acdev check --platform linux --web-root dist/web
+      - run: acdev build --web-root dist/web
       - run: acdev check .acde
       - name: Verify bundled ML binary and model assets in .acde
         run: |
