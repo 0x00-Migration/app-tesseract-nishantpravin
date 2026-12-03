@@ -54,6 +54,28 @@ async function main() {
       const pdfResp = await fetch(`${baseUrl}/api/jobs/${apiPost.jobId}/pdf`)
       const pdfBuf = new Uint8Array(await pdfResp.arrayBuffer())
       const pdfHeader = new TextDecoder().decode(pdfBuf.slice(0, 5))
+      const pdfPath = path.join(cliWork, 'en_clean.pdf')
+      await Bun.write(pdfPath, pdfBuf)
+
+      const gtEn = readFileSync(path.join(ROOT, 'fixtures', 'ground_truth', 'en_clean.txt'), 'utf8').trim()
+      const pdftotextBin = Bun.which('pdftotext')
+      let pdfTextVerified = false
+      let pdfTextExactMatch: boolean | null = null
+      let pdfTextCer: number | null = null
+      if (pdftotextBin) {
+        const proc = Bun.spawnSync([pdftotextBin, pdfPath, '-'])
+        pdfTextVerified = true
+        if (proc.exitCode === 0) {
+          const pdfText = new TextDecoder().decode(proc.stdout)
+          const normGt = gtEn.replace(/\s+/g, ' ').trim()
+          const normPdf = pdfText.replace(/\s+/g, ' ').trim()
+          pdfTextCer = computeCer(normGt, normPdf)
+          pdfTextExactMatch = pdfTextCer === 0
+        } else {
+          pdfTextExactMatch = false
+          pdfTextCer = 1
+        }
+      }
 
       // Corrupt image error test
       const badForm = new FormData()
@@ -84,7 +106,6 @@ async function main() {
       const foundAfterRestart = jobsAfterRestart.jobs.some((j: { id: string }) => j.id === jobIdSaved)
       server2.stop(true)
 
-      const gtEn = readFileSync(path.join(ROOT, 'fixtures', 'ground_truth', 'en_clean.txt'), 'utf8').trim()
       const summary = {
         cliParityExactMatch: parityMatch,
         cliParityCer: parityCer,
@@ -93,6 +114,9 @@ async function main() {
         pdfStatus: pdfResp.status,
         pdfHeader,
         pdfBytes: pdfBuf.byteLength,
+        pdfTextVerified,
+        pdfTextExactMatch,
+        pdfTextCer,
         corruptImageStatus: badResp.status,
         corruptImageCode: badJson.code,
         warmLatenciesMs: warmTimes,
@@ -114,7 +138,13 @@ async function main() {
         )
       }
 
-      if (!parityMatch || pdfHeader !== '%PDF-' || badResp.status !== 422 || !foundAfterRestart) {
+      if (
+        !parityMatch ||
+        pdfHeader !== '%PDF-' ||
+        (pdfTextVerified && !pdfTextExactMatch) ||
+        badResp.status !== 422 ||
+        !foundAfterRestart
+      ) {
         process.exitCode = 1
       }
     } finally {

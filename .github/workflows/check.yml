@@ -52,6 +52,7 @@ jobs:
           du -sh .acde
       - name: Smoke-test built .acde backend server directly
         run: |
+          command -v pdftotext >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
           TMP_DATA="$(mktemp -d)"
           ACDE_APP_DATA="$TMP_DATA" PORT=39871 bun .acde/backend/src/server.js >/tmp/acde-srv.log 2>&1 &
           SRV_PID=$!
@@ -67,11 +68,20 @@ jobs:
           EN_RESP="$(curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"en_clean","lang":"eng","psm":3,"preprocess":"none","await":true}')"
           echo "$EN_RESP" | grep -q '"wordCount":29'
           JOB_ID="$(bun -e 'const d = JSON.parse(process.argv[1]); console.log(d.jobId)' "$EN_RESP")"
-          curl -sf "http://127.0.0.1:39871/api/jobs/${JOB_ID}/pdf" | head -c 5 | grep -q '%PDF-'
+          curl -sf "http://127.0.0.1:39871/api/jobs/${JOB_ID}/pdf" -o /tmp/en_clean.pdf
+          head -c 5 /tmp/en_clean.pdf | grep -q '%PDF-'
+          pdftotext /tmp/en_clean.pdf - | grep -q 'Tesseract OCR LSTM Model Validation Report'
           curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"zh_clean","lang":"chi_sim","psm":3,"preprocess":"none","await":true}' | grep -q '"wordCount":30'
           curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"en_noisy","lang":"eng","psm":3,"preprocess":"clean","await":true}' | grep -q '"status":"completed"'
       - name: Run clean-environment offline ML validation
-        run: bun run scripts/validate-ml.ts
+        run: |
+          VALIDATION_OUT=/tmp/validation-report.json bun run scripts/validate-ml.ts
+          {
+            echo "### Linux x86_64 Offline ML Validation Summary"
+            echo '```json'
+            cat /tmp/validation-report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}

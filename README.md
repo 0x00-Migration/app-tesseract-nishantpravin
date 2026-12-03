@@ -10,12 +10,12 @@ An offline Computer Vision & Deep Learning OCR application powered by **Tesserac
 
 ## Changes
 
-- Added `src/` Bun backend (`src/server.ts`, `src/ocr/`, `src/db/sqlite.ts`, `src/config/paths.ts`) wrapping native `tesseract` (`--oem 1`) with concurrency control, timeout supervision, `sharp` image validation/CV preprocessing, SSE progress streaming, and `bun:sqlite` persistence in `$ACDE_APP_DATA`.
+- Added `src/` Bun backend (`src/server.ts`, `src/ocr/`, `src/db/sqlite.ts`, `src/config/paths.ts`) wrapping native `tesseract` (`--oem 1`) with concurrency control, timeout supervision, pure-JS `jimp` image validation/CV preprocessing (plus WebP header dimension parser), SSE progress streaming, and `bun:sqlite` persistence in `$ACDE_APP_DATA`.
 - Added `web/` accessible semantic React + Vite SPA (`dist/web/`) supporting EN/ZH OCR, TSV word bounding-box & confidence overlay, persistent searchable job history, deterministic accuracy/latency benchmarking, and `acde:actions` handlers (`web/src/acdeActions.ts`).
 - Added `tessdata/` containing Apache-2.0 `tessdata_fast` LSTM weights (`eng.traineddata`, `chi_sim.traineddata`), `pdf.ttf`, and `configs/{pdf,tsv,hocr,txt}` + `LICENSE`.
 - Added `scripts/build-tesseract-linux.sh` and `.github/workflows/build-linux-tesseract.yml` to build self-contained Linux x86_64 `tesseract` 5.5.5 into `vendor/linux-x86_64/` (`$ORIGIN/../lib` rpath).
 - Added `fixtures/` deterministic offline test images & ground-truth texts (`scripts/generate-fixtures.ts`) and automated ML validation (`scripts/validate-ml.ts`).
-- Updated `.github/workflows/check.yml` with `submodules: recursive`, `ACDEV_VERSION: 2.0.7`, and `bun run build:web` prior to `acdev check --platform linux` and `acdev build`.
+- Updated `.github/workflows/check.yml` with `submodules: recursive`, `ACDEV_VERSION: 1.2.3`, and `bun run build:web` prior to `acdev check --platform linux` and `acdev build`.
 
 ## Services
 
@@ -32,7 +32,7 @@ An offline Computer Vision & Deep Learning OCR application powered by **Tesserac
 
 ## New Features
 
-1. **CV Image Preprocessing Pipeline (`sharp`):** Select `none`, `clean` (EXIF orient + grayscale + normalize), `binarize` (threshold 145), or `upscale` (2× Lanczos + sharpen) in the workspace before running OCR (`POST /api/ocr`).
+1. **CV Image Preprocessing Pipeline (`jimp`):** Select `none`, `clean` (grayscale + normalize), `binarize` (grayscale + normalize + threshold 145), or `upscale` (2× resize capped at 6000 px + grayscale + normalize) in the workspace before running OCR (`POST /api/ocr`).
 2. **Interactive TSV Word Bounding-Box & Confidence Overlay:** Open the **Word Overlay & Confidence** tab after any OCR job to inspect per-word bounding boxes color-coded by LSTM CTC confidence (`≥ 85%` green, `60–84%` amber, `< 60%` red).
 3. **Batch Queue & Persistent Full-Text Job History:** Upload multiple images in one batch with live SSE stage updates (`POST /api/ocr`, `GET /api/ocr/:id/stream`) and search saved jobs by recognized text or language in **Job History** (`GET /api/jobs?q=...`).
 4. **In-App Deterministic Accuracy (CER/WER) & Latency Benchmark Suite:** Open **Validation & Benchmark** and click **Run Validation Benchmark** (`POST /api/benchmark`) to execute all bundled fixtures and preprocessing presets on the live engine and view measured CER, WER, confidence, and latency.
@@ -60,7 +60,8 @@ Verified on `tesseract 5.5.5` (`--oem 1 --psm 3 --dpi 300`, `OMP_THREAD_LIMIT=2`
 | `blank_noise` | `eng` | `none` | `0.00%` | `0.00%` | — | `84 ms` | `0` words, HTTP `200`, valid `%PDF-` |
 
 - Corrupt non-image uploads return HTTP `422 INVALID_IMAGE`; jobs persist across backend restart (`bun:sqlite` in `ACDE_APP_DATA`); Bun backend process RSS observed at `87.6 MiB`.
+- CI `Check and build` Run `47054643242` (`ubuntu-24.04`, commit `6a547ae`) verified `acdev 1.2.3` `acdev check --platform linux`, `acdev build` (`69.67 MB` `.acde/` bundle), direct `.acde/backend/src/server.js` smoke tests (EN, ZH, noisy `clean`, PDF `%PDF-`) with zero system `tesseract`, and offline `scripts/validate-ml.ts`.
 
 ## AI Tools Used
 
-- Built with assistance from Antigravity (Google DeepMind) for architecture design, Dopame OS packaging, TypeScript/React implementation, and validation tooling.
+- Built with assistance from Antigravity for, Dopame OS packaging, TypeScript/React implementation, and validation tooling.
