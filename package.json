@@ -8,7 +8,7 @@
     "build:web": "vite build --config web/vite.config.ts",
     "validate:ml": "bun run scripts/validate-ml.ts",
     "check": "acdev check --platform linux",
-    "build": "bun run build:web && acdev build"
+    "build:acde": "bun run build:web && acdev build"
   },
   "dependencies": {
     "sharp": "^0.34.1"

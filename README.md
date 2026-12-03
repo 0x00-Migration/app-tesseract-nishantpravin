@@ -47,6 +47,20 @@ An offline Computer Vision & Deep Learning OCR application powered by **Tesserac
 - Designed for CPU-only offline inference; maximum input image size is 25 MiB and 8000×8000 px, with up to 2 concurrent OCR subprocesses and a 60-second per-job timeout.
 - Supports `eng`, `chi_sim`, and `chi_sim+eng` out of the box using `tessdata_fast` LSTM weights.
 
+## Linux x86_64 Validation Results (Run `47049415716`, `ubuntu-24.04`)
+
+Verified on `tesseract 5.5.5` (`--oem 1 --psm 3 --dpi 300`, `OMP_THREAD_LIMIT=2`):
+
+| Fixture | Language | Preset | CER | WER | Mean Conf | Latency | Output Check |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| `en_clean` | `eng` | `none` | `0.00%` | `0.00%` | `95.97%` | `191 ms` (warm p50 `190 ms`) | Exact CLI parity; `%PDF-` (`51,184 B`) |
+| `en_noisy` | `eng` | `clean` | `0.00%` | `0.00%` | `96.74%` | `180 ms` (`51 ms` prep + `129 ms` infer) | Valid `%PDF-` |
+| `zh_clean` | `chi_sim` | `none` | `0.00%` | `0.00%` | `94.68%` | `214 ms` | Valid `%PDF-` |
+| `en_zh_mixed` | `chi_sim+eng` | `none` | `0.00%` | `0.00%` | `93.76%` | `327 ms` | Valid `%PDF-` |
+| `blank_noise` | `eng` | `none` | `0.00%` | `0.00%` | — | `84 ms` | `0` words, HTTP `200`, valid `%PDF-` |
+
+- Corrupt non-image uploads return HTTP `422 INVALID_IMAGE`; jobs persist across backend restart (`bun:sqlite` in `ACDE_APP_DATA`); Bun backend process RSS observed at `87.6 MiB`.
+
 ## AI Tools Used
 
 - Built with assistance from Antigravity (Google DeepMind) for architecture design, Dopame OS packaging, TypeScript/React implementation, and validation tooling.

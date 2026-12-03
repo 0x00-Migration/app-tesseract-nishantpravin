@@ -5,6 +5,7 @@
   "label": "Tesseract OCR",
   "icon": "icon.svg",
   "entry": "/",
+  "framework": "none",
   "size": [1180, 780],
   "capabilities": {
     "fs": true
