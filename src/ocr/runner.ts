@@ -203,7 +203,7 @@ export async function runTesseractCli(opts: {
     String(opts.psm),
     '-l',
     opts.lang,
-    '--user-dpi',
+    '--dpi',
     '300',
     'txt',
     'tsv',

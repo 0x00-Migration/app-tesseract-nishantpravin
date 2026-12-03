@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { computeCer, computeWer } from '../src/ocr/metrics'
@@ -85,29 +85,34 @@ async function main() {
       server2.stop(true)
 
       const gtEn = readFileSync(path.join(ROOT, 'fixtures', 'ground_truth', 'en_clean.txt'), 'utf8').trim()
+      const summary = {
+        cliParityExactMatch: parityMatch,
+        cliParityCer: parityCer,
+        enCleanCer: computeCer(gtEn, apiText),
+        enCleanWer: computeWer(gtEn, apiText),
+        pdfStatus: pdfResp.status,
+        pdfHeader,
+        pdfBytes: pdfBuf.byteLength,
+        corruptImageStatus: badResp.status,
+        corruptImageCode: badJson.code,
+        warmLatenciesMs: warmTimes,
+        warmP50Ms: warmTimes[Math.floor(warmTimes.length / 2)],
+        warmMaxMs: warmTimes[warmTimes.length - 1],
+        persistedAfterRestart: foundAfterRestart,
+        processRssMiB: Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1)),
+      }
+
       console.log('\n=== SUMMARY ===')
-      console.log(
-        JSON.stringify(
-          {
-            cliParityExactMatch: parityMatch,
-            cliParityCer: parityCer,
-            enCleanCer: computeCer(gtEn, apiText),
-            enCleanWer: computeWer(gtEn, apiText),
-            pdfStatus: pdfResp.status,
-            pdfHeader,
-            pdfBytes: pdfBuf.byteLength,
-            corruptImageStatus: badResp.status,
-            corruptImageCode: badJson.code,
-            warmLatenciesMs: warmTimes,
-            warmP50Ms: warmTimes[Math.floor(warmTimes.length / 2)],
-            warmMaxMs: warmTimes[warmTimes.length - 1],
-            persistedAfterRestart: foundAfterRestart,
-            processRssMiB: Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1)),
-          },
-          null,
-          2,
-        ),
-      )
+      console.log(JSON.stringify(summary, null, 2))
+
+      const outFile = process.env.VALIDATION_OUT
+      if (outFile) {
+        mkdirSync(path.dirname(outFile), { recursive: true })
+        await Bun.write(
+          outFile,
+          JSON.stringify({ health, benchmark: benchJson.run, summary }, null, 2),
+        )
+      }
 
       if (!parityMatch || pdfHeader !== '%PDF-' || badResp.status !== 422 || !foundAfterRestart) {
         process.exitCode = 1

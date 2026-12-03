@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/build-tesseract-linux.sh'
       - 'scripts/validate-ml.ts'
+      - 'src/ocr/**'
       - '.github/workflows/build-linux-tesseract.yml'
       - 'upstream'
 
@@ -36,7 +37,7 @@ jobs:
         run: |
           mkdir -p /tmp/tess-smoke
           TESSDATA_PREFIX="$PWD/tessdata" LD_LIBRARY_PATH="$PWD/vendor/linux-x86_64/lib" \
-            ./vendor/linux-x86_64/bin/tesseract fixtures/images/en_clean.png /tmp/tess-smoke/out --oem 1 --psm 3 -l eng txt tsv pdf
+            ./vendor/linux-x86_64/bin/tesseract fixtures/images/en_clean.png /tmp/tess-smoke/out --oem 1 --psm 3 -l eng --dpi 300 txt tsv pdf
           test -s /tmp/tess-smoke/out.txt
           test -s /tmp/tess-smoke/out.tsv
           head -c 5 /tmp/tess-smoke/out.pdf | grep -q '%PDF-'
@@ -45,10 +46,19 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Run full Linux ML validation & benchmark suite
+        env:
+          VALIDATION_OUT: vendor/linux-x86_64/validation-report.json
         run: |
           bun install --frozen-lockfile
           bun run build:web
           bun run scripts/validate-ml.ts
+          {
+            echo "## Linux x86_64 ML Validation Summary"
+            echo ""
+            echo '```json'
+            cat vendor/linux-x86_64/validation-report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
