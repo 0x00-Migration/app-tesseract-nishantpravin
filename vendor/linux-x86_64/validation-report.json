@@ -1,0 +1,132 @@
+{
+  "health": {
+    "ok": true,
+    "version": "tesseract 5.5.5",
+    "bundled": true,
+    "binary": "/home/runner/work/app-tesseract-nishantpravin/app-tesseract-nishantpravin/vendor/linux-x86_64/bin/tesseract",
+    "tessdataOk": true,
+    "missingAssets": [],
+    "dataRoot": "/tmp/tesseract-acde-val-MD7xov",
+    "bundleRoot": "/home/runner/work/app-tesseract-nishantpravin/app-tesseract-nishantpravin"
+  },
+  "benchmark": {
+    "id": "00ea9b96-afe6-43c2-8b5b-ad9c8e4bcfda",
+    "engineVersion": "tesseract 5.5.5",
+    "createdAt": "2026-12-03T06:23:33.123Z",
+    "cases": [
+      {
+        "fixtureId": "en_clean",
+        "lang": "eng",
+        "preprocess": "none",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 95.97,
+        "wordCount": 29,
+        "preprocessMs": 0,
+        "inferenceMs": 191,
+        "totalMs": 191,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "en_noisy",
+        "lang": "eng",
+        "preprocess": "none",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 96.61,
+        "wordCount": 16,
+        "preprocessMs": 0,
+        "inferenceMs": 128,
+        "totalMs": 128,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "en_noisy",
+        "lang": "eng",
+        "preprocess": "clean",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 96.74,
+        "wordCount": 16,
+        "preprocessMs": 51,
+        "inferenceMs": 129,
+        "totalMs": 180,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "en_noisy",
+        "lang": "eng",
+        "preprocess": "binarize",
+        "cer": 0.0086,
+        "wer": 0.0625,
+        "meanConf": 96.11,
+        "wordCount": 16,
+        "preprocessMs": 30,
+        "inferenceMs": 126,
+        "totalMs": 156,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "zh_clean",
+        "lang": "chi_sim",
+        "preprocess": "none",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 94.68,
+        "wordCount": 30,
+        "preprocessMs": 0,
+        "inferenceMs": 214,
+        "totalMs": 214,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "en_zh_mixed",
+        "lang": "chi_sim+eng",
+        "preprocess": "none",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 93.76,
+        "wordCount": 23,
+        "preprocessMs": 0,
+        "inferenceMs": 327,
+        "totalMs": 327,
+        "pdfValid": true
+      },
+      {
+        "fixtureId": "blank_noise",
+        "lang": "eng",
+        "preprocess": "none",
+        "cer": 0,
+        "wer": 0,
+        "meanConf": 0,
+        "wordCount": 0,
+        "preprocessMs": 0,
+        "inferenceMs": 84,
+        "totalMs": 84,
+        "pdfValid": true
+      }
+    ]
+  },
+  "summary": {
+    "cliParityExactMatch": true,
+    "cliParityCer": 0,
+    "enCleanCer": 0,
+    "enCleanWer": 0,
+    "pdfStatus": 200,
+    "pdfHeader": "%PDF-",
+    "pdfBytes": 51184,
+    "corruptImageStatus": 422,
+    "corruptImageCode": "INVALID_IMAGE",
+    "warmLatenciesMs": [
+      189,
+      189,
+      190,
+      190,
+      192
+    ],
+    "warmP50Ms": 190,
+    "warmMaxMs": 192,
+    "persistedAfterRestart": true,
+    "processRssMiB": 87.6
+  }
+}

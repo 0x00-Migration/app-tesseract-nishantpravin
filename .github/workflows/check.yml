@@ -40,6 +40,15 @@ jobs:
       - run: acdev check --platform linux
       - run: acdev build
       - run: acdev check .acde
+      - name: Verify bundled ML binary and model assets in .acde
+        run: |
+          test -x .acde/backend/vendor/linux-x86_64/bin/tesseract
+          test -s .acde/backend/tessdata/eng.traineddata
+          test -s .acde/backend/tessdata/chi_sim.traineddata
+          test -s .acde/backend/tessdata/pdf.ttf
+          du -sh .acde
+      - name: Run clean-environment offline ML validation
+        run: bun run scripts/validate-ml.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}
