@@ -64,4 +64,4 @@ Verified on `tesseract 5.5.5` (`--oem 1 --psm 3 --dpi 300`, `OMP_THREAD_LIMIT=2`
 
 ## AI Tools Used
 
-- Built with assistance from Antigravity for, Dopame OS packaging, TypeScript/React implementation, and validation tooling.
+- Built with assistance from Antigravity for Dopame OS packaging, TypeScript/React implementation, and validation tooling.

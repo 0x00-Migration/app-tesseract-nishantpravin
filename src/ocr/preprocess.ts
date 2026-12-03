@@ -82,6 +82,86 @@ function parseWebpDimensions(buf: Uint8Array): { width: number; height: number }
   return null
 }
 
+/**
+ * Parses the TIFF EXIF Orientation tag (0x0112) from a JPEG APP1 segment.
+ * Returns 1 (normal) when absent, unreadable, or non-JPEG.
+ */
+export function parseJpegExifOrientation(buf: Uint8Array): number {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return 1
+
+  let offset = 2
+  while (offset + 4 <= buf.length) {
+    while (offset < buf.length && buf[offset] === 0xff) {
+      offset++
+    }
+    if (offset >= buf.length) break
+    const marker = buf[offset]
+    offset++
+
+    // Stop at Start of Scan or End of Image
+    if (marker === 0xda || marker === 0xd9) break
+    // Standalone markers without length field
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      continue
+    }
+    if (offset + 2 > buf.length) break
+
+    const segLen = (buf[offset] << 8) | buf[offset + 1]
+    if (segLen < 2 || offset + segLen > buf.length) break
+
+    // APP1 marker (0xe1) starting with "Exif\0\0"
+    if (
+      marker === 0xe1 &&
+      segLen >= 16 &&
+      buf[offset + 2] === 0x45 &&
+      buf[offset + 3] === 0x78 &&
+      buf[offset + 4] === 0x69 &&
+      buf[offset + 5] === 0x66 &&
+      buf[offset + 6] === 0x00 &&
+      buf[offset + 7] === 0x00
+    ) {
+      const tiffStart = offset + 8
+      if (tiffStart + 8 > buf.length) return 1
+
+      let littleEndian: boolean
+      if (buf[tiffStart] === 0x49 && buf[tiffStart + 1] === 0x49) {
+        littleEndian = true
+      } else if (buf[tiffStart] === 0x4d && buf[tiffStart + 1] === 0x4d) {
+        littleEndian = false
+      } else {
+        return 1
+      }
+
+      const readU16 = (pos: number): number =>
+        littleEndian ? buf[pos] | (buf[pos + 1] << 8) : (buf[pos] << 8) | buf[pos + 1]
+      const readU32 = (pos: number): number =>
+        littleEndian
+          ? (buf[pos] | (buf[pos + 1] << 8) | (buf[pos + 2] << 16) | (buf[pos + 3] << 24)) >>> 0
+          : ((buf[pos] << 24) | (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3]) >>> 0
+
+      if (readU16(tiffStart + 2) !== 0x002a) return 1
+
+      const ifd0Offset = tiffStart + readU32(tiffStart + 4)
+      if (ifd0Offset + 2 > buf.length) return 1
+
+      const entryCount = readU16(ifd0Offset)
+      for (let i = 0; i < entryCount; i++) {
+        const entryPos = ifd0Offset + 2 + i * 12
+        if (entryPos + 12 > buf.length) break
+        if (readU16(entryPos) === 0x0112) {
+          const val = readU16(entryPos + 8)
+          return val >= 1 && val <= 8 ? val : 1
+        }
+      }
+      return 1
+    }
+
+    offset += segLen
+  }
+
+  return 1
+}
+
 export async function validateImageBuffer(buf: Uint8Array): Promise<ValidatedImageInfo> {
   if (buf.byteLength === 0) {
     throw new ImageValidationError('Uploaded file is empty.', 'EMPTY_IMAGE', 422)
@@ -140,7 +220,8 @@ export async function validateImageBuffer(buf: Uint8Array): Promise<ValidatedIma
 
 /**
  * Applies the selected pure-JS CV preprocessing preset and writes the image
- * consumed by Tesseract. Mode 'none' preserves raw input bytes for 100% parity.
+ * consumed by Tesseract. Mode 'none' preserves raw input bytes unless JPEG
+ * EXIF orientation > 1 requires baking upright rotation before inference.
  */
 export async function prepareInferenceImage(
   sourceBuffer: Uint8Array,
@@ -150,8 +231,9 @@ export async function prepareInferenceImage(
 ): Promise<{ preprocessMs: number; width: number; height: number }> {
   const started = performance.now()
   const magic = sniffImageMagic(sourceBuffer)
+  const exifOrientation = magic?.mimeType === 'image/jpeg' ? parseJpegExifOrientation(sourceBuffer) : 1
 
-  if (preset === 'none' || magic?.mimeType === 'image/webp') {
+  if ((preset === 'none' && exifOrientation === 1) || magic?.mimeType === 'image/webp') {
     await Bun.write(outputPath, sourceBuffer)
     let width = srcWidth
     let height = 0
