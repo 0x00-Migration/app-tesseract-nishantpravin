@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ACDEV_VERSION: 2.0.7
+  ACDEV_VERSION: 1.2.3
 
 jobs:
   check:
@@ -25,27 +25,29 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Install acdev host runtime libraries
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libpipewire-0.3-0t64 libwayland-client0 libvulkan1 mesa-vulkan-drivers
+        with:
+          bun-version: 1.4.5
       - name: Install acdev
+        env:
+          ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
         run: |
-          curl -fsSL https://dl.0x00.community/agentcomputer/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+          installer="$RUNNER_TEMP/install-acdev.sh"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/0x00-Community/acdev/a232e29dee61f971d0408ff337aef6436e86ed31/scripts/release/install.sh -o "$installer"
+          echo "ff8ce6bfdce15f0e7d59e13e4a865ef4787f7d6b164e277680bd6582da8c6446  $installer" | sha256sum -c -
+          sh "$installer" --version "$ACDEV_VERSION" --no-modify-path
           echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
       - run: acdev --version
       - run: bun install --frozen-lockfile
       - run: bun run build:web
-      - run: acdev check --platform linux --web-root dist/web
-      - run: acdev build --web-root dist/web
-      - run: acdev check .acde
+      - run: acdev check --platform linux
+      - run: acdev build
       - name: Verify bundled ML binary and model assets in .acde
         run: |
           test -x .acde/backend/vendor/linux-x86_64/bin/tesseract
           test -s .acde/backend/tessdata/eng.traineddata
           test -s .acde/backend/tessdata/chi_sim.traineddata
           test -s .acde/backend/tessdata/pdf.ttf
+          test -s .acde/backend/dist/web/index.html
           du -sh .acde
       - name: Run clean-environment offline ML validation
         run: bun run scripts/validate-ml.ts

@@ -141,12 +141,6 @@ export interface AppsChangedEvent {
   readonly apps: readonly DesktopApp[]
 }
 
-export interface AppRunningEvent {
-  readonly type: 'apprunning'
-  readonly app: string
-  readonly running: boolean
-}
-
 export interface NotificationEvent {
   readonly type: 'notification'
   readonly window: number

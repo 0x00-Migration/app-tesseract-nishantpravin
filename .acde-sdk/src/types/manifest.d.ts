@@ -82,18 +82,12 @@ export interface AppWindow {
   readonly world?: 'main' | 'isolated'
 }
 
-/** `window`: each window has its own backend, started again when the page reloads; `app`: the app's windows share one
- * backend, which page reloads leave running and the last window's close stops; `self`: shared as with `app`, but the
- * app runs as long as its backend does, with or without windows, until the backend exits by itself (an Electron app's
- * main process). Host sessions share; an acdes session keeps one per window. */
-export type BackendLifetime = 'window' | 'app' | 'self'
+export type BackendLifetime = 'window' | 'app'
 
 export interface AppBackend {
   readonly entry: string
   readonly port?: number
   readonly lifetime?: BackendLifetime
-  /** Variables the backend starts with on top of the launcher's own; `${ACDE_APP_DATA}` in a value is the app's data folder. ACDE_*, LD_*, DYLD_*, NODE_*, BUN_* and the launcher's own (PORT, PATH, HOME…) are refused. */
-  readonly env?: Readonly<Record<string, string>>
 }
 
 export interface Capabilities {

@@ -1,4 +1,4 @@
-import type { AppRunningEvent, AppsChangedEvent, DesktopEventMap, ShortcutEvent, WindowGrabEvent, WindowGrabLostEvent, WindowsEvents } from './events'
+import type { AppsChangedEvent, DesktopEventMap, ShortcutEvent, WindowGrabEvent, WindowGrabLostEvent, WindowsEvents } from './events'
 import type { AcdeIcons } from './names'
 import type { AcdeOffice } from './office'
 import type { AcdePermissions } from './permissions'
@@ -11,7 +11,6 @@ import type { AcdeLock } from './lock/index'
 import type { AcdeSession } from './session/index'
 import type { AcdeInspect } from './inspect/index'
 import type { AcdeAudio, AcdeBluetooth, AcdeDevices, AcdeDisplay, AcdeInput, AcdePower } from './hardware/index'
-import type { AppFrame } from './manifest'
 
 export type * from './events'
 export type * from './office'
@@ -324,8 +323,6 @@ export interface OpenWindowOptions {
   readonly root?: LentRoot
   readonly newWindow?: boolean
   readonly size?: readonly [width: number, height: number]
-  /** an app opening a new window of its own: the page of its origin it opens at instead of its entry (`/page.html?x=1`, no fragment) */
-  readonly path?: string
 }
 
 export interface OpenFileRequest {
@@ -381,9 +378,7 @@ export interface AcdeServices {
   on(type: 'changed', handler: (event: ServicesChangedEvent) => void): () => boolean
 }
 
-export interface AcdeApps extends Omit<AcdeAppList, 'on'>, AcdeOpenFiles {
-  on(type: 'changed', handler: (event: AppsChangedEvent) => void): () => boolean
-  on(type: 'running', handler: (event: AppRunningEvent) => void): () => boolean
+export interface AcdeApps extends AcdeAppList, AcdeOpenFiles {
   refresh(): Promise<DesktopApp[]>
   install(dir: string): Promise<{ id: string; dir: string; apps: DesktopApp[] }>
   natives(): Promise<NativeApp[]>
@@ -424,18 +419,13 @@ export interface AcdeDesktops {
   choose(id: string, remember?: boolean): Promise<void>
 }
 
-export interface AppMenuSelectEvent {
-  readonly shortcut: boolean
-}
-
 export interface AppMenuItem {
   readonly id: string
   readonly label: string
   readonly shortcut?: string
-  readonly registerShortcut?: boolean
   readonly checked?: boolean
   readonly disabled?: boolean
-  onSelect?(event: AppMenuSelectEvent): void | Promise<void>
+  onSelect?(): void | Promise<void>
 }
 
 export interface AppMenu {
@@ -503,22 +493,6 @@ export interface WindowOutput {
   readonly workArea: WindowRect
 }
 
-/** The window controls an overlay frame (`frame: 'overlay'`) floats over the page. */
-export interface WindowControlsOptions {
-  /** The height of the title bar area and of the controls, in CSS px (16–128); the desktop's title bar height when not given. */
-  readonly height?: number
-  /** A CSS color (#rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba()) filled behind the controls; none when not given. */
-  readonly color?: string | null
-  /** The color of the controls' symbols (Windows-style buttons; traffic lights keep their own colors). */
-  readonly symbolColor?: string | null
-  /** true (the default), false, or 'hover': drawn only while the pointer is over them. */
-  readonly visible?: boolean | 'hover'
-  /** The centre of the first traffic-light button, in window CSS px (buttons on the left); null puts them where the desktop's theme does. */
-  readonly position?: { readonly x: number; readonly y: number } | null
-  /** Whether the page gets navigator.windowControlsOverlay and env(titlebar-area-*) for the area beside the controls (default true). */
-  readonly titlebarArea?: boolean
-}
-
 export interface AcdeWindowError extends Error {
   readonly code: 'unavailable'
   readonly status: 409
@@ -530,8 +504,6 @@ export interface AcdeWindow {
   readonly output: WindowOutput
   readonly bounds: WindowBounds
   readonly visible: boolean
-  /** The window's frame now: the manifest's `frame` until setFrame changes it. */
-  readonly frame: AppFrame
   readonly hostControls: boolean
   readonly minimizable: boolean
   readonly host: WindowHost
@@ -550,31 +522,7 @@ export interface AcdeWindow {
     effect?: import('./window-look/index').BackdropEffect,
   ): void
   requestActivate(): void
-  /** @deprecated 改用 serveScheme */
-  alias(from: string, to: string): void
-  /** Makes `name` (a URL scheme without the colon, not one of the web's or the runtime's) a scheme of the app's own: every load of
-   * its URLs in this window (documents, modules, fetch, XHR, stylesheets, images, fonts, workers) goes to the app's backend, which
-   * gets the path with the `Host` of the URL and the runtime's `acde-scheme: <name>` header. A `standard` scheme's URLs have an
-   * origin of their own, and a document can live at one with a host (`load('app://host/index.html')`): `location`, `document.URL`
-   * and relative URLs follow it. The origin is `<name>://<host>[:<port>]`, isolated from the app's `http://acde.local` and from each
-   * other by the same-origin policy and CORS, like Electron's `registerSchemesAsPrivileged` standard schemes; other schemes' URLs have
-   * an opaque origin and no document lives at them. It holds for the
-   * window's later documents too. */
-  serveScheme(name: string, options?: { standard?: boolean }): void
-  /** Loads `url` (relative to the page) in this window the way the user agent does, like a browser's address bar or Electron's
-   * `loadURL`: the page gets no `navigate` event and cannot cancel it (its `beforeunload` is still asked). `history` adds a session
-   * history entry (`push`, the default) or replaces the current one. */
-  load(url: string, options?: { history?: 'push' | 'replace' }): void
-  /** Reloads the window's document the way the user agent does: no `navigate` event, the page cannot cancel it. */
-  reload(): void
-  /** Changes the window's frame (true: the runtime's title bar, false: none, 'overlay': controls over the page) and, for an overlay, its
-   * controls. The page keeps its content size; the choice stays with the window across its documents. */
-  setFrame(frame: AppFrame, controls?: WindowControlsOptions): void
   setBounds(bounds: Partial<WindowBounds>): void
-  /** Page zoom, as in a browser: one CSS pixel spans `zoom` window pixels, so `innerWidth` and `devicePixelRatio` follow it
-   * and the page lays out again (a `resize` event). From 0.25 to 5, 1 is 100%. */
-  readonly zoom: number
-  setZoom(factor: number): void
   setSizeLimits(limits: WindowSizeLimits): void
   center(): void
   show(): void
