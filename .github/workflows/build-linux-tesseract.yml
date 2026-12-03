@@ -1,0 +1,57 @@
+name: Build Linux x86_64 Tesseract Binary
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/build-tesseract-linux.sh'
+      - 'scripts/validate-ml.ts'
+      - '.github/workflows/build-linux-tesseract.yml'
+      - 'upstream'
+
+permissions:
+  contents: read
+
+jobs:
+  build-tesseract-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config patchelf \
+            libleptonica-dev libpng-dev libjpeg-dev libtiff-dev libwebp-dev zlib1g-dev libarchive-dev libcurl4-openssl-dev
+
+      - name: Build self-contained Tesseract 5.5.5
+        run: bash scripts/build-tesseract-linux.sh
+
+      - name: Smoke-test EN, ZH, and Searchable PDF in clean environment
+        run: |
+          mkdir -p /tmp/tess-smoke
+          TESSDATA_PREFIX="$PWD/tessdata" LD_LIBRARY_PATH="$PWD/vendor/linux-x86_64/lib" \
+            ./vendor/linux-x86_64/bin/tesseract fixtures/images/en_clean.png /tmp/tess-smoke/out --oem 1 --psm 3 -l eng txt tsv pdf
+          test -s /tmp/tess-smoke/out.txt
+          test -s /tmp/tess-smoke/out.tsv
+          head -c 5 /tmp/tess-smoke/out.pdf | grep -q '%PDF-'
+          ldd ./vendor/linux-x86_64/bin/tesseract
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Run full Linux ML validation & benchmark suite
+        run: |
+          bun install --frozen-lockfile
+          bun run build:web
+          bun run scripts/validate-ml.ts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendor-linux-x86_64
+          path: vendor/linux-x86_64/
+          retention-days: 30

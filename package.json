@@ -1,14 +1,28 @@
 {
-  "name": "my-app",
+  "name": "tesseract",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "acdev dev",
-    "build": "acdev build",
-    "check": "acdev check"
+    "dev:backend": "bun run src/server.ts",
+    "build:web": "vite build --config web/vite.config.ts",
+    "validate:ml": "bun run scripts/validate-ml.ts",
+    "check": "acdev check --platform linux",
+    "build": "bun run build:web && acdev build"
+  },
+  "dependencies": {
+    "sharp": "^0.34.1"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz"
+    "@acde/api": "file:./.acde-sdk",
+    "@types/bun": "^1.2.10",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
   },
   "packageManager": "bun@1.4.5"
 }

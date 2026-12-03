@@ -1,2 +1,5 @@
 node_modules/
 .acde/
+.acdev-build-*/
+.build-tesseract-linux/
+.stage-tesseract-linux/

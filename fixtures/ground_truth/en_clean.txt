@@ -1,0 +1,4 @@
+Tesseract OCR LSTM Model Validation Report
+Dopame OS executes CPU inference completely offline.
+All persistent records and searchable PDFs survive restart.
+Accuracy benchmark target: under 2.0 percent error rate.
