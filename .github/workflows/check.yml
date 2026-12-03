@@ -43,12 +43,33 @@ jobs:
       - run: acdev build
       - name: Verify bundled ML binary and model assets in .acde
         run: |
+          test "$(wc -c < .acde/backend/src/server.js)" -gt 20000
           test -x .acde/backend/vendor/linux-x86_64/bin/tesseract
           test -s .acde/backend/tessdata/eng.traineddata
           test -s .acde/backend/tessdata/chi_sim.traineddata
           test -s .acde/backend/tessdata/pdf.ttf
           test -s .acde/backend/dist/web/index.html
           du -sh .acde
+      - name: Smoke-test built .acde backend server directly
+        run: |
+          TMP_DATA="$(mktemp -d)"
+          ACDE_APP_DATA="$TMP_DATA" PORT=39871 bun .acde/backend/src/server.js >/tmp/acde-srv.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill $SRV_PID 2>/dev/null || true; rm -rf "$TMP_DATA"' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:39871/api/health >/tmp/health.json; then break; fi
+            sleep 0.2
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          grep -q '"bundled":true' /tmp/health.json
+          curl -sf http://127.0.0.1:39871/ | grep -qi 'Tesseract OCR'
+          EN_RESP="$(curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"en_clean","lang":"eng","psm":3,"preprocess":"none","await":true}')"
+          echo "$EN_RESP" | grep -q '"wordCount":29'
+          JOB_ID="$(bun -e 'const d = JSON.parse(process.argv[1]); console.log(d.jobId)' "$EN_RESP")"
+          curl -sf "http://127.0.0.1:39871/api/jobs/${JOB_ID}/pdf" | head -c 5 | grep -q '%PDF-'
+          curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"zh_clean","lang":"chi_sim","psm":3,"preprocess":"none","await":true}' | grep -q '"wordCount":30'
+          curl -sf -X POST http://127.0.0.1:39871/api/ocr -H 'Content-Type: application/json' -d '{"fixtureId":"en_noisy","lang":"eng","psm":3,"preprocess":"clean","await":true}' | grep -q '"status":"completed"'
       - name: Run clean-environment offline ML validation
         run: bun run scripts/validate-ml.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

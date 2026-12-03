@@ -1,4 +1,4 @@
-import sharp from 'sharp'
+import { Jimp } from 'jimp'
 import type { PreprocessPreset } from '../db/sqlite'
 
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
@@ -60,6 +60,28 @@ function sniffImageMagic(buf: Uint8Array): { mimeType: string; ext: string } | n
   return null
 }
 
+function parseWebpDimensions(buf: Uint8Array): { width: number; height: number } | null {
+  if (buf.length < 30) return null
+  const fourcc = String.fromCharCode(buf[12], buf[13], buf[14], buf[15])
+  if (fourcc === 'VP8 ' && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+    const width = (buf[26] | (buf[27] << 8)) & 0x3fff
+    const height = (buf[28] | (buf[29] << 8)) & 0x3fff
+    return { width, height }
+  }
+  if (fourcc === 'VP8L' && buf[20] === 0x2f) {
+    const bits = buf[21] | (buf[22] << 8) | (buf[23] << 16) | (buf[24] << 24)
+    const width = (bits & 0x3fff) + 1
+    const height = ((bits >>> 14) & 0x3fff) + 1
+    return { width, height }
+  }
+  if (fourcc === 'VP8X') {
+    const width = (buf[24] | (buf[25] << 8) | (buf[26] << 16)) + 1
+    const height = (buf[27] | (buf[28] << 8) | (buf[29] << 16)) + 1
+    return { width, height }
+  }
+  return null
+}
+
 export async function validateImageBuffer(buf: Uint8Array): Promise<ValidatedImageInfo> {
   if (buf.byteLength === 0) {
     throw new ImageValidationError('Uploaded file is empty.', 'EMPTY_IMAGE', 422)
@@ -77,15 +99,26 @@ export async function validateImageBuffer(buf: Uint8Array): Promise<ValidatedIma
     )
   }
 
-  let meta: sharp.Metadata
-  try {
-    meta = await sharp(buf).metadata()
-  } catch {
-    throw new ImageValidationError('Corrupt or unreadable image payload.', 'INVALID_IMAGE', 422)
+  let width = 0
+  let height = 0
+
+  if (magic.mimeType === 'image/webp') {
+    const dims = parseWebpDimensions(buf)
+    if (!dims) {
+      throw new ImageValidationError('Corrupt or unreadable WebP header.', 'INVALID_IMAGE', 422)
+    }
+    width = dims.width
+    height = dims.height
+  } else {
+    try {
+      const img = await Jimp.fromBuffer(Buffer.from(buf))
+      width = img.width
+      height = img.height
+    } catch {
+      throw new ImageValidationError('Corrupt or unreadable image payload.', 'INVALID_IMAGE', 422)
+    }
   }
 
-  const width = meta.width ?? 0
-  const height = meta.height ?? 0
   if (width <= 0 || height <= 0) {
     throw new ImageValidationError('Image has invalid dimensions.', 'INVALID_IMAGE', 422)
   }
@@ -106,8 +139,8 @@ export async function validateImageBuffer(buf: Uint8Array): Promise<ValidatedIma
 }
 
 /**
- * Applies the selected CV preprocessing preset and writes the image consumed by Tesseract.
- * Mode 'none' preserves raw input bytes for 100% upstream CLI parity.
+ * Applies the selected pure-JS CV preprocessing preset and writes the image
+ * consumed by Tesseract. Mode 'none' preserves raw input bytes for 100% parity.
  */
 export async function prepareInferenceImage(
   sourceBuffer: Uint8Array,
@@ -116,35 +149,47 @@ export async function prepareInferenceImage(
   srcWidth: number,
 ): Promise<{ preprocessMs: number; width: number; height: number }> {
   const started = performance.now()
+  const magic = sniffImageMagic(sourceBuffer)
 
-  if (preset === 'none') {
+  if (preset === 'none' || magic?.mimeType === 'image/webp') {
     await Bun.write(outputPath, sourceBuffer)
-    const meta = await sharp(sourceBuffer).metadata()
+    let width = srcWidth
+    let height = 0
+    if (magic?.mimeType === 'image/webp') {
+      const dims = parseWebpDimensions(sourceBuffer)
+      if (dims) {
+        width = dims.width
+        height = dims.height
+      }
+    } else {
+      const img = await Jimp.fromBuffer(Buffer.from(sourceBuffer))
+      width = img.width
+      height = img.height
+    }
     return {
       preprocessMs: Math.round(performance.now() - started),
-      width: meta.width ?? srcWidth,
-      height: meta.height ?? 0,
+      width,
+      height,
     }
   }
 
-  let pipeline = sharp(sourceBuffer).rotate()
+  const img = await Jimp.fromBuffer(Buffer.from(sourceBuffer))
+
   if (preset === 'clean') {
-    pipeline = pipeline.grayscale().normalize()
+    img.greyscale().normalize()
   } else if (preset === 'binarize') {
-    pipeline = pipeline.grayscale().normalize().threshold(145)
+    img.greyscale().normalize().threshold({ max: 145 })
   } else if (preset === 'upscale') {
-    const targetWidth = Math.min(6000, Math.max(srcWidth, srcWidth * 2))
-    pipeline = pipeline
-      .resize({ width: targetWidth, kernel: sharp.kernel.lanczos3 })
-      .grayscale()
-      .normalize()
-      .sharpen({ sigma: 1.0 })
+    const targetWidth = Math.min(6000, Math.max(img.width, img.width * 2))
+    img.resize({ w: targetWidth }).greyscale().normalize()
   }
 
-  const outInfo = await pipeline.png().toFile(outputPath)
+  const pngBuffer = await img.getBuffer('image/png')
+  await Bun.write(outputPath, pngBuffer)
+
   return {
     preprocessMs: Math.round(performance.now() - started),
-    width: outInfo.width,
-    height: outInfo.height,
+    width: img.width,
+    height: img.height,
   }
 }

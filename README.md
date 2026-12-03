@@ -1,6 +1,6 @@
 # Tesseract OCR for Dopame OS
 
-An offline Computer Vision & Deep Learning OCR application powered by **Tesseract 5 LSTM** (`tesseract-ocr/tesseract`) and **Leptonica**, packaged for Dopame OS with a Bun backend, `sharp` CV preprocessing, `bun:sqlite` persistence, and an accessible semantic React UI.
+An offline Computer Vision & Deep Learning OCR application powered by **Tesseract 5 LSTM** (`tesseract-ocr/tesseract`) and **Leptonica**, packaged for Dopame OS with a Bun backend, pure-JS `jimp` CV preprocessing, `bun:sqlite` persistence, and an accessible semantic React UI.
 
 ## Upstream
 

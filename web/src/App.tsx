@@ -490,7 +490,7 @@ export function App() {
             </div>
 
             <div className="field">
-              <label htmlFor="ocr-preprocess-select">CV Preprocessing Pipeline (sharp)</label>
+              <label htmlFor="ocr-preprocess-select">CV Preprocessing Pipeline</label>
               <select
                 id="ocr-preprocess-select"
                 value={preprocess}

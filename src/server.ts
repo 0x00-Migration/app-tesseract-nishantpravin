@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { getAppPaths } from './config/paths'
 import {
@@ -47,7 +47,7 @@ const FIXTURE_CATALOG: FixtureManifestItem[] = [
     label: 'English Degraded Scan (Low Contrast)',
     filename: 'en_noisy.png',
     defaultLang: 'eng',
-    description: 'Low-contrast noisy scan ideal for testing sharp CV preprocessing.',
+    description: 'Low-contrast noisy scan ideal for testing CV preprocessing.',
     groundTruthFile: 'en_noisy.txt',
   },
   {
@@ -150,7 +150,6 @@ async function runDeterministicBenchmark(): Promise<{
     const gt = loadGroundTruth(loaded.item)
     const validated = await validateImageBuffer(loaded.bytes)
     const benchWork = path.join(paths.tmpDir, `bench-${crypto.randomUUID()}`)
-    const { mkdirSync } = await import('node:fs')
     mkdirSync(benchWork, { recursive: true })
     try {
       const inputPath = path.join(benchWork, t.preprocess === 'none' ? 'input.raw' : 'input.png')
@@ -224,258 +223,267 @@ function serveStaticWeb(pathname: string): Response {
   return new Response('Frontend build missing. Run: bun run build:web', { status: 503 })
 }
 
-export function createAppServer(port = Number(process.env.PORT) || 3000) {
-  const paths = getAppPaths()
+let initialized = false
+function ensureInitialized() {
+  if (initialized) return
+  getAppPaths()
   getDb()
+  initialized = true
+}
 
-  const server = Bun.serve({
-    port,
-    async fetch(request: Request): Promise<Response> {
-      const url = new URL(request.url)
-      const { pathname } = url
+export async function handleRequest(request: Request): Promise<Response> {
+  ensureInitialized()
+  const paths = getAppPaths()
+  const url = new URL(request.url)
+  const { pathname } = url
 
-      try {
-        if (pathname === '/api/health' && request.method === 'GET') {
-          const health = await checkTesseractHealth()
-          return Response.json({
-            ...health,
-            dataRoot: paths.dataRoot,
-            bundleRoot: paths.bundleRoot,
-          })
+  try {
+    if (pathname === '/api/health' && request.method === 'GET') {
+      const health = await checkTesseractHealth()
+      return Response.json({
+        ...health,
+        dataRoot: paths.dataRoot,
+        bundleRoot: paths.bundleRoot,
+      })
+    }
+
+    if (pathname === '/api/fixtures' && request.method === 'GET') {
+      const available = FIXTURE_CATALOG.map((item) => ({
+        ...item,
+        available: existsSync(path.join(paths.fixturesDir, 'images', item.filename)),
+      }))
+      return Response.json({ fixtures: available })
+    }
+
+    if (pathname.startsWith('/api/fixtures/') && pathname.endsWith('/image') && request.method === 'GET') {
+      const id = pathname.slice('/api/fixtures/'.length, -'/image'.length)
+      const loaded = loadFixtureBytes(id)
+      if (!loaded) return Response.json({ error: 'Fixture not found' }, { status: 404 })
+      return new Response(Bun.file(loaded.imgPath), { headers: { 'Content-Type': 'image/png' } })
+    }
+
+    if (pathname === '/api/ocr' && request.method === 'POST') {
+      const contentType = request.headers.get('content-type') || ''
+      const jobIds: string[] = []
+
+      if (contentType.includes('multipart/form-data')) {
+        const form = await request.formData()
+        const lang = sanitizeLang(form.get('lang'))
+        const psm = sanitizePsm(form.get('psm'))
+        const preprocess = sanitizePreset(form.get('preprocess'))
+        const awaitDone = form.get('await') === 'true'
+        const files = form.getAll('files')
+        const single = form.get('file')
+        const allFiles = [...files, ...(single ? [single] : [])].filter(
+          (f): f is File => f instanceof File,
+        )
+
+        if (allFiles.length === 0) {
+          return Response.json({ error: 'No image file provided.', code: 'NO_FILES' }, { status: 400 })
         }
 
-        if (pathname === '/api/fixtures' && request.method === 'GET') {
-          const available = FIXTURE_CATALOG.map((item) => ({
-            ...item,
-            available: existsSync(path.join(paths.fixturesDir, 'images', item.filename)),
-          }))
-          return Response.json({ fixtures: available })
-        }
-
-        if (pathname.startsWith('/api/fixtures/') && pathname.endsWith('/image') && request.method === 'GET') {
-          const id = pathname.slice('/api/fixtures/'.length, -'/image'.length)
-          const loaded = loadFixtureBytes(id)
-          if (!loaded) return Response.json({ error: 'Fixture not found' }, { status: 404 })
-          return new Response(Bun.file(loaded.imgPath), { headers: { 'Content-Type': 'image/png' } })
-        }
-
-        if (pathname === '/api/ocr' && request.method === 'POST') {
-          const contentType = request.headers.get('content-type') || ''
-          const jobIds: string[] = []
-
-          if (contentType.includes('multipart/form-data')) {
-            const form = await request.formData()
-            const lang = sanitizeLang(form.get('lang'))
-            const psm = sanitizePsm(form.get('psm'))
-            const preprocess = sanitizePreset(form.get('preprocess'))
-            const awaitDone = form.get('await') === 'true'
-            const files = form.getAll('files')
-            const single = form.get('file')
-            const allFiles = [...files, ...(single ? [single] : [])].filter(
-              (f): f is File => f instanceof File,
-            )
-
-            if (allFiles.length === 0) {
-              return Response.json({ error: 'No image file provided.', code: 'NO_FILES' }, { status: 400 })
-            }
-
-            for (const file of allFiles.slice(0, 10)) {
-              const buf = new Uint8Array(await file.arrayBuffer())
-              const { jobId } = await createAndRunOcrJob({
-                filename: file.name || 'upload.png',
-                buffer: buf,
-                lang,
-                psm,
-                preprocess,
-                awaitCompletion: awaitDone,
-              })
-              jobIds.push(jobId)
-            }
-
-            const job = jobIds.length === 1 && awaitDone ? getJobById(jobIds[0]) : null
-            return Response.json({ jobIds, jobId: jobIds[0], job }, { status: awaitDone ? 200 : 202 })
-          }
-
-          const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
-          const lang = sanitizeLang(body.lang)
-          const psm = sanitizePsm(body.psm)
-          const preprocess = sanitizePreset(body.preprocess)
-          const awaitDone = Boolean(body.await)
-
-          let filename = 'sample.png'
-          let buf: Uint8Array | null = null
-
-          if (typeof body.fixtureId === 'string' && body.fixtureId) {
-            const loaded = loadFixtureBytes(body.fixtureId)
-            if (!loaded) {
-              return Response.json({ error: 'Unknown fixtureId', code: 'NOT_FOUND' }, { status: 404 })
-            }
-            filename = loaded.item.filename
-            buf = loaded.bytes
-          } else if (typeof body.sourceJobId === 'string' && body.sourceJobId) {
-            const existing = getJobById(body.sourceJobId)
-            if (!existing || !existsSync(existing.imagePath)) {
-              return Response.json({ error: 'Source job image not found', code: 'NOT_FOUND' }, { status: 404 })
-            }
-            filename = existing.filename
-            buf = new Uint8Array(readFileSync(existing.imagePath))
-          }
-
-          if (!buf) {
-            return Response.json({ error: 'Provide multipart files or fixtureId/sourceJobId', code: 'BAD_REQUEST' }, { status: 400 })
-          }
-
+        for (const file of allFiles.slice(0, 10)) {
+          const buf = new Uint8Array(await file.arrayBuffer())
           const { jobId } = await createAndRunOcrJob({
-            filename,
+            filename: file.name || 'upload.png',
             buffer: buf,
             lang,
             psm,
             preprocess,
             awaitCompletion: awaitDone,
           })
-          const job = awaitDone ? getJobById(jobId) : null
-          return Response.json({ jobIds: [jobId], jobId, job }, { status: awaitDone ? 200 : 202 })
+          jobIds.push(jobId)
         }
 
-        if (pathname.startsWith('/api/ocr/') && pathname.endsWith('/stream') && request.method === 'GET') {
-          const jobId = pathname.slice('/api/ocr/'.length, -'/stream'.length)
-          const job = getJobById(jobId)
-          if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
-
-          const encoder = new TextEncoder()
-          let cleanup: (() => void) | null = null
-
-          const stream = new ReadableStream({
-            start(controller) {
-              const send = (payload: unknown) => {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
-              }
-
-              send({ jobId, status: job.status, stage: job.stage, error: job.errorMessage ?? undefined })
-              if (job.status === 'completed' || job.status === 'failed') {
-                controller.close()
-                return
-              }
-
-              cleanup = subscribeJobEvents(jobId, (evt) => {
-                send(evt)
-                if (evt.status === 'completed' || evt.status === 'failed') {
-                  cleanup?.()
-                  try {
-                    controller.close()
-                  } catch {
-                    // Already closed
-                  }
-                }
-              })
-            },
-            cancel() {
-              cleanup?.()
-            },
-          })
-
-          return new Response(stream, {
-            headers: {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              Connection: 'keep-alive',
-            },
-          })
-        }
-
-        if (pathname === '/api/jobs' && request.method === 'GET') {
-          const q = url.searchParams.get('q') || ''
-          const lang = url.searchParams.get('lang') || ''
-          return Response.json({ jobs: listJobs(q, lang) })
-        }
-
-        if (pathname.startsWith('/api/jobs/') && pathname.endsWith('/pdf') && request.method === 'GET') {
-          const id = pathname.slice('/api/jobs/'.length, -'/pdf'.length)
-          const job = getJobById(id)
-          if (!job || !job.pdfPath || !existsSync(job.pdfPath)) {
-            return Response.json({ error: 'Searchable PDF not found' }, { status: 404 })
-          }
-          const safeBase = job.filename.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-          return new Response(Bun.file(job.pdfPath), {
-            headers: {
-              'Content-Type': 'application/pdf',
-              'Content-Disposition': `attachment; filename="${safeBase || 'ocr'}-searchable.pdf"`,
-            },
-          })
-        }
-
-        if (pathname.startsWith('/api/jobs/') && pathname.endsWith('/image') && request.method === 'GET') {
-          const id = pathname.slice('/api/jobs/'.length, -'/image'.length)
-          const job = getJobById(id)
-          if (!job || !existsSync(job.imagePath)) {
-            return Response.json({ error: 'Source image not found' }, { status: 404 })
-          }
-          return new Response(Bun.file(job.imagePath), {
-            headers: { 'Content-Type': job.mimeType || 'image/png' },
-          })
-        }
-
-        if (pathname.startsWith('/api/jobs/') && request.method === 'GET') {
-          const id = pathname.slice('/api/jobs/'.length)
-          const job = getJobById(id)
-          if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
-          return Response.json({ job })
-        }
-
-        if (pathname.startsWith('/api/jobs/') && request.method === 'DELETE') {
-          const id = pathname.slice('/api/jobs/'.length)
-          const deleted = deleteJobById(id)
-          if (!deleted) return Response.json({ error: 'Job not found' }, { status: 404 })
-          rmSync(deleted.imagePath, { force: true })
-          if (deleted.pdfPath) rmSync(deleted.pdfPath, { force: true })
-          return Response.json({ ok: true, id })
-        }
-
-        if (pathname === '/api/benchmark' && request.method === 'GET') {
-          const latest = getLatestBenchmarkRun()
-          if (!latest) return Response.json({ run: null })
-          return Response.json({
-            run: {
-              id: latest.id,
-              engineVersion: latest.engineVersion,
-              createdAt: latest.createdAt,
-              cases: JSON.parse(latest.resultsJson),
-            },
-          })
-        }
-
-        if (pathname === '/api/benchmark' && request.method === 'POST') {
-          const run = await runDeterministicBenchmark()
-          return Response.json({ run })
-        }
-
-        if (pathname.startsWith('/api/')) {
-          return Response.json({ error: 'API route not found' }, { status: 404 })
-        }
-
-        return serveStaticWeb(pathname)
-      } catch (err) {
-        if (err instanceof ImageValidationError) {
-          return Response.json({ error: err.message, code: err.code }, { status: err.status })
-        }
-        const message = err instanceof Error ? err.message : 'Internal server error'
-        return Response.json({ error: message, code: 'INTERNAL_ERROR' }, { status: 500 })
+        const job = jobIds.length === 1 && awaitDone ? getJobById(jobIds[0]) : null
+        return Response.json({ jobIds, jobId: jobIds[0], job }, { status: awaitDone ? 200 : 202 })
       }
-    },
-  })
 
-  return server
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+      const lang = sanitizeLang(body.lang)
+      const psm = sanitizePsm(body.psm)
+      const preprocess = sanitizePreset(body.preprocess)
+      const awaitDone = Boolean(body.await)
+
+      let filename = 'sample.png'
+      let buf: Uint8Array | null = null
+
+      if (typeof body.fixtureId === 'string' && body.fixtureId) {
+        const loaded = loadFixtureBytes(body.fixtureId)
+        if (!loaded) {
+          return Response.json({ error: 'Unknown fixtureId', code: 'NOT_FOUND' }, { status: 404 })
+        }
+        filename = loaded.item.filename
+        buf = loaded.bytes
+      } else if (typeof body.sourceJobId === 'string' && body.sourceJobId) {
+        const existing = getJobById(body.sourceJobId)
+        if (!existing || !existsSync(existing.imagePath)) {
+          return Response.json({ error: 'Source job image not found', code: 'NOT_FOUND' }, { status: 404 })
+        }
+        filename = existing.filename
+        buf = new Uint8Array(readFileSync(existing.imagePath))
+      }
+
+      if (!buf) {
+        return Response.json({ error: 'Provide multipart files or fixtureId/sourceJobId', code: 'BAD_REQUEST' }, { status: 400 })
+      }
+
+      const { jobId } = await createAndRunOcrJob({
+        filename,
+        buffer: buf,
+        lang,
+        psm,
+        preprocess,
+        awaitCompletion: awaitDone,
+      })
+      const job = awaitDone ? getJobById(jobId) : null
+      return Response.json({ jobIds: [jobId], jobId, job }, { status: awaitDone ? 200 : 202 })
+    }
+
+    if (pathname.startsWith('/api/ocr/') && pathname.endsWith('/stream') && request.method === 'GET') {
+      const jobId = pathname.slice('/api/ocr/'.length, -'/stream'.length)
+      const job = getJobById(jobId)
+      if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
+
+      const encoder = new TextEncoder()
+      let cleanup: (() => void) | null = null
+
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (payload: unknown) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+          }
+
+          send({ jobId, status: job.status, stage: job.stage, error: job.errorMessage ?? undefined })
+          if (job.status === 'completed' || job.status === 'failed') {
+            controller.close()
+            return
+          }
+
+          cleanup = subscribeJobEvents(jobId, (evt) => {
+            send(evt)
+            if (evt.status === 'completed' || evt.status === 'failed') {
+              cleanup?.()
+              try {
+                controller.close()
+              } catch {
+                // Already closed
+              }
+            }
+          })
+        },
+        cancel() {
+          cleanup?.()
+        },
+      })
+
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      })
+    }
+
+    if (pathname === '/api/jobs' && request.method === 'GET') {
+      const q = url.searchParams.get('q') || ''
+      const lang = url.searchParams.get('lang') || ''
+      return Response.json({ jobs: listJobs(q, lang) })
+    }
+
+    if (pathname.startsWith('/api/jobs/') && pathname.endsWith('/pdf') && request.method === 'GET') {
+      const id = pathname.slice('/api/jobs/'.length, -'/pdf'.length)
+      const job = getJobById(id)
+      if (!job || !job.pdfPath || !existsSync(job.pdfPath)) {
+        return Response.json({ error: 'Searchable PDF not found' }, { status: 404 })
+      }
+      const safeBase = job.filename.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+      return new Response(Bun.file(job.pdfPath), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${safeBase || 'ocr'}-searchable.pdf"`,
+        },
+      })
+    }
+
+    if (pathname.startsWith('/api/jobs/') && pathname.endsWith('/image') && request.method === 'GET') {
+      const id = pathname.slice('/api/jobs/'.length, -'/image'.length)
+      const job = getJobById(id)
+      if (!job || !existsSync(job.imagePath)) {
+        return Response.json({ error: 'Source image not found' }, { status: 404 })
+      }
+      return new Response(Bun.file(job.imagePath), {
+        headers: { 'Content-Type': job.mimeType || 'image/png' },
+      })
+    }
+
+    if (pathname.startsWith('/api/jobs/') && request.method === 'GET') {
+      const id = pathname.slice('/api/jobs/'.length)
+      const job = getJobById(id)
+      if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
+      return Response.json({ job })
+    }
+
+    if (pathname.startsWith('/api/jobs/') && request.method === 'DELETE') {
+      const id = pathname.slice('/api/jobs/'.length)
+      const deleted = deleteJobById(id)
+      if (!deleted) return Response.json({ error: 'Job not found' }, { status: 404 })
+      rmSync(deleted.imagePath, { force: true })
+      if (deleted.pdfPath) rmSync(deleted.pdfPath, { force: true })
+      return Response.json({ ok: true, id })
+    }
+
+    if (pathname === '/api/benchmark' && request.method === 'GET') {
+      const latest = getLatestBenchmarkRun()
+      if (!latest) return Response.json({ run: null })
+      return Response.json({
+        run: {
+          id: latest.id,
+          engineVersion: latest.engineVersion,
+          createdAt: latest.createdAt,
+          cases: JSON.parse(latest.resultsJson),
+        },
+      })
+    }
+
+    if (pathname === '/api/benchmark' && request.method === 'POST') {
+      const run = await runDeterministicBenchmark()
+      return Response.json({ run })
+    }
+
+    if (pathname.startsWith('/api/')) {
+      return Response.json({ error: 'API route not found' }, { status: 404 })
+    }
+
+    return serveStaticWeb(pathname)
+  } catch (err) {
+    if (err instanceof ImageValidationError) {
+      return Response.json({ error: err.message, code: err.code }, { status: err.status })
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error'
+    return Response.json({ error: message, code: 'INTERNAL_ERROR' }, { status: 500 })
+  }
 }
 
-if (import.meta.main) {
-  const server = createAppServer()
-  console.log(`[tesseract-backend] listening on port ${server.port}`)
+export function createAppServer(port = Number(process.env.PORT) || 3000) {
+  ensureInitialized()
+  return Bun.serve({
+    port,
+    fetch: handleRequest,
+  })
+}
 
-  const shutdown = () => {
-    shutdownOcrProcesses()
-    server.stop(true)
-    process.exit(0)
-  }
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+process.on('SIGINT', () => {
+  shutdownOcrProcesses()
+  process.exit(0)
+})
+process.on('SIGTERM', () => {
+  shutdownOcrProcesses()
+  process.exit(0)
+})
+
+export default {
+  port: Number(process.env.PORT) || 3000,
+  fetch: handleRequest,
 }
